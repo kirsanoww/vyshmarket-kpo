@@ -1,0 +1,62 @@
+x-service: &service
+  build: .
+  restart: unless-stopped
+  environment:
+    BROKER_URL: amqp://market:market@rabbitmq:5672/%2F
+    DB_PATH: /data/market.sqlite
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+
+services:
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: market
+      RABBITMQ_DEFAULT_PASS: market
+    volumes:
+      - broker-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  orders:
+    <<: *service
+    command: uvicorn market.orders:app --host 0.0.0.0 --port 8000
+    volumes:
+      - orders-data:/data
+
+  payments:
+    <<: *service
+    command: uvicorn market.payments:app --host 0.0.0.0 --port 8000
+    volumes:
+      - payments-data:/data
+
+  gateway:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MARKET_PORT:-8080}:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/orders/openapi.json"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  orders-data:
+  payments-data:
+  broker-data:

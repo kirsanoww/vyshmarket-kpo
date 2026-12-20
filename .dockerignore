@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!market/
+!market/*.py
+market/__pycache__/
